@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AnonChat</title>
+  <style>
+    :root { --bg:#0b1020; --card:#131a2a; --ink:#eaf0ff; --muted:#9fb0d0; --accent:#6ea8fe; }
+    *{box-sizing:border-box} body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial;background:var(--bg);color:var(--ink)}
+    .wrap{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:280px 1fr;gap:14px;padding:16px}
+    header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--card);border-radius:16px}
+    header .brand{font-weight:700;letter-spacing:.5px}
+    .card{background:var(--card);border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+    .side{padding:14px}
+    .room-list{max-height:60vh;overflow:auto;margin-top:8px}
+    .room{padding:10px;border-radius:12px;cursor:pointer;display:flex;justify-content:space-between}
+    .room:hover{background:rgba(255,255,255,.05)}
+    .chip{font-size:12px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.08)}
+    .main{display:grid;grid-template-rows:auto 1fr auto}
+    .toolbar{display:flex;gap:8px;align-items:center;padding:12px;border-bottom:1px solid rgba(255,255,255,.06)}
+    .toolbar input, .toolbar button{height:38px;border-radius:10px;border:1px solid rgba(255,255,255,.08);background:#0e1424;color:var(--ink);padding:0 10px}
+    .toolbar button{background:var(--accent);border:0;color:#001030;font-weight:700}
+    .chat{padding:12px;overflow:auto}
+    .msg{margin:8px 0;padding:10px 12px;background:#0e1424;border:1px solid rgba(255,255,255,.06);border-radius:12px}
+    .msg.me{background:#0b2345;border-color:#1a3a70}
+    .meta{font-size:12px;color:var(--muted);margin-bottom:4px}
+    .system{color:#b7c4df;font-style:italic;text-align:center;margin:10px 0}
+    .composer{display:flex;gap:8px;padding:12px;border-top:1px solid rgba(255,255,255,.06)}
+    .composer input{flex:1;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.08);background:#0e1424;color:var(--ink);padding:0 12px}
+    .composer button{height:44px;border-radius:12px;background:var(--accent);border:0;color:#001030;font-weight:800;padding:0 18px}
+    .typing{font-size:12px;color:var(--muted);padding:0 12px 12px}
+    .presence{display:flex;flex-wrap:wrap;gap:6px}
+    .presence .chip{background:#0e1424}
+    @media (max-width: 900px){ .wrap{grid-template-columns:1fr} }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="card">
+      <div class="brand">🕶️ AnonChat</div>
+      <div style="display:flex; gap:8px; align-items:center">
+        <input id="name" placeholder="Your nickname" />
+        <button id="saveName">Save</button>
+      </div>
+    </header>
+
+    <aside class="card side">
+      <h3>Rooms</h3>
+      <div style="display:flex; gap:8px; margin:8px 0">
+        <input id="newRoom" placeholder="Create or join room (e.g. lobby, sri-lanka)" />
+        <button id="goRoom">Go</button>
+      </div>
+      <div class="presence" id="presence"></div>
+      <h4 style="margin-top:16px">Public rooms</h4>
+      <div class="room-list" id="roomList"></div>
+    </aside>
+
+    <section class="card main">
+      <div class="toolbar">
+        <div id="roomTitle" style="font-weight:700">#lobby</div>
+        <div class="chip" id="online">0 online</div>
+        <div style="margin-left:auto" class="muted" id="status"></div>
+      </div>
+
+      <div class="chat" id="chat"></div>
+      <div class="typing" id="typing"></div>
+
+      <div class="composer">
+        <input id="text" placeholder="Type a message…" />
+        <button id="send">Send</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    // nickname handling
+    const nameInput = document.getElementById('name');
+    const saved = localStorage.getItem('anonName') || `Anon-${Math.random().toString(36).slice(2,6)}`;
+    nameInput.value = saved;
+    const saveNameBtn = document.getElementById('saveName');
+    saveNameBtn.onclick = () => {
+      const v = nameInput.value.trim().slice(0,24) || saved;
+      nameInput.value = v;
+      localStorage.setItem('anonName', v);
+      socket.emit('setName', v);
+    };
+    socket.emit('setName', saved);
+
+    // helpers
+    const el = (q) => document.getElementById(q);
+    const chat = el('chat');
+    const typing = el('typing');
+
+    function addMsg({name, text, time}, me=false){
+      const d = document.createElement('div');
+      d.className = 'msg' + (me ? ' me' : '');
+      const t = new Date(time||Date.now());
+      d.innerHTML = `<div class="meta">${name} • ${t.toLocaleTimeString()}</div>` +
+                    `<div>${text}</div>`;
+      chat.appendChild(d);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function addSystem(text){
+      const s = document.createElement('div');
+      s.className = 'system';
+      const t = new Date();
+      s.textContent = `[${t.toLocaleTimeString()}] ${text}`;
+      chat.appendChild(s);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    // rooms
+    const roomTitle = el('roomTitle');
+    const online = el('online');
+    const presence = el('presence');
+
+    function setPresence(list){
+      online.textContent = `${list.length} online`;
+      presence.innerHTML = '';
+      list.forEach(u => {
+        const c = document.createElement('span');
+        c.className = 'chip';
+        c.textContent = u.name;
+        presence.appendChild(c);
+      });
+    }
+
+    const newRoom = el('newRoom');
+    const goRoom = el('goRoom');
+    function go(room){
+      const r = (room||'').trim().toLowerCase() || 'lobby';
+      roomTitle.textContent = `#${r}`;
+      chat.innerHTML = '';
+      socket.emit('join', r);
+      localStorage.setItem('lastRoom', r);
+    }
+    goRoom.onclick = () => go(newRoom.value);
+    newRoom.addEventListener('keydown', (e)=>{ if(e.key==='Enter') go(newRoom.value); });
+
+    go(localStorage.getItem('lastRoom') || 'lobby');
+
+    // room list refresh
+    const roomList = el('roomList');
+    function refreshRooms(){
+      socket.emit('listRooms', null, (list)=>{
+        roomList.innerHTML = '';
+        list.sort((a,b) => (b.users - a.users));
+        list.forEach(r => {
+          const d = document.createElement('div');
+          d.className = 'room';
+          d.innerHTML = `<span>#${r.name}</span><span class="chip">${r.users}</span>`;
+          d.onclick = () => go(r.name);
+          roomList.appendChild(d);
+        });
+      });
+    }
+    setInterval(refreshRooms, 5000);
+    refreshRooms();
+
+    // sending messages
+    const text = el('text');
+    const send = el('send');
+    send.onclick = () => {
+      const v = text.value.trim();
+      if(!v) return;
+      socket.emit('message', v);
+      addMsg({name: nameInput.value, text: v, time: Date.now()}, true);
+      text.value='';
+      socket.emit('typing', false);
+    };
+    text.addEventListener('keydown', (e)=>{
+      if(e.key==='Enter') send.onclick();
+      else socket.emit('typing', true);
+    });
+    text.addEventListener('input', ()=>{
+      if(!text.value) socket.emit('typing', false);
+    });
+
+    // socket events
+    socket.on('joined', (data)=>{
+      addSystem(`Joined #${data.room}`);
+      data.messages.forEach(m => addMsg(m, m.name === nameInput.value));
+      setPresence(data.users);
+      refreshRooms();
+    });
+    socket.on('message', (m)=> addMsg(m));
+    socket.on('system', (s)=> addSystem(s.text));
+    socket.on('presence', (list)=> setPresence(list));
+    let typingTimer;
+    socket.on('typing', ({name, isTyping})=>{
+      if(isTyping){
+        typing.textContent = `${name} is typing…`;
+        clearTimeout(typingTimer);
+        typingTimer = setTimeout(()=> typing.textContent = '', 1200);
+      } else {
+        typing.textContent = '';
+      }
+    });
+  </script>
+</body>
+</html>
