@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AnonChat</title>
+  <link rel="icon" href="Anonymous.png" type="image/x-icon">
+  <title>Anonymous Chat</title>
   <style>
     :root { --bg:#0b1020; --card:#131a2a; --ink:#eaf0ff; --muted:#9fb0d0; --accent:#6ea8fe; }
     *{box-sizing:border-box} body{margin:0;font-family:system-ui,Segoe UI,Roboto,Arial;background:var(--bg);color:var(--ink)}
@@ -37,9 +38,9 @@
 <body>
   <div class="wrap">
     <header class="card">
-      <div class="brand">🕶️ AnonChat</div>
+      <div class="brand">Anonymous Chat</div>
       <div style="display:flex; gap:8px; align-items:center">
-        <input id="name" placeholder="Your nickname" />
+        <input id="name"/>
         <button id="saveName">Save</button>
       </div>
     </header>
@@ -47,7 +48,7 @@
     <aside class="card side">
       <h3>Rooms</h3>
       <div style="display:flex; gap:8px; margin:8px 0">
-        <input id="newRoom" placeholder="Create or join room (e.g. lobby, sri-lanka)" />
+        <input id="newRoom" />
         <button id="goRoom">Go</button>
       </div>
       <div class="presence" id="presence"></div>
